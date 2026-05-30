@@ -2,11 +2,13 @@
 
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
 @using Qck.Task.Data
 
 @inject UserManager<ApplicationUser> UserManager
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
+@inject ApplicationDbContext DbContext
 
 <PageTitle>Profile</PageTitle>
 
@@ -21,6 +23,11 @@
             <div class="form-floating mb-3">
                 <input type="text" value="@username" id="username" class="form-control" placeholder="Choose your username." disabled/>
                 <label for="username" class="form-label">Username</label>
+            </div>
+            <div class="form-floating mb-3">
+                <InputText @bind-Value="Input.Username" id="Input.FullName" class="form-control" placeholder="Enter your name" />
+                <label for="Input.FullName" class="form-label">User Name</label>
+                <ValidationMessage For="() => Input.Username" class="text-danger"></ValidationMessage>
             </div>
             <div class="form-floating mb-3">
                 <InputText @bind-Value="Input.PhoneNumber" id="Input.PhoneNumber" class="form-control" placeholder="Enter your phone number"/>
@@ -54,8 +61,9 @@
 
         username = await UserManager.GetUserNameAsync(user);
         phoneNumber = await UserManager.GetPhoneNumberAsync(user);
-
+        
         Input.PhoneNumber ??= phoneNumber;
+        Input.Username ??= user.FullName;
     }
 
     private async Task OnValidSubmitAsync()
@@ -76,6 +84,18 @@
             }
         }
 
+        if (Input.Username != user.FullName)
+        {
+            var dbUser = await DbContext.Users.SingleOrDefaultAsync(x => x.Id == user.Id);
+            if (dbUser is null)
+            {
+                RedirectManager.RedirectToCurrentPageWithStatus("Error: Failed to set phone number.", HttpContext);
+                return;
+            }
+            dbUser.FullName = Input.Username;
+            await DbContext.SaveChangesAsync();
+        }
+
         await SignInManager.RefreshSignInAsync(user);
         RedirectManager.RedirectToCurrentPageWithStatus("Your profile has been updated", HttpContext);
     }
@@ -85,6 +105,9 @@
         [Phone]
         [Display(Name = "Phone number")]
         public string? PhoneNumber { get; set; }
+        
+        [Display(Name = "User name")]
+        public string? Username { get; set; }
     }
 
 }
