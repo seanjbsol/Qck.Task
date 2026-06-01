@@ -1,0 +1,372 @@
+@page "/tasks"
+@using Microsoft.EntityFrameworkCore
+@using Qck.Task.Data
+@inject ApplicationDbContext DbContext
+@inject NavigationManager Navigation
+
+<PageTitle>Tasks</PageTitle>
+
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="h2 mb-1">Tasks</h1>
+            <p class="text-muted">Manage all tasks and work items</p>
+        </div>
+        <button class="btn btn-primary btn-lg" @onclick="ShowAddTaskModal">
+            <i class="bi bi-plus-lg me-2"></i> New Task
+        </button>
+    </div>
+
+    <!-- Tasks Table -->
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">All Tasks</h5>
+                <div class="input-group" style="max-width: 300px;">
+                    <input type="text" class="form-control" placeholder="Search tasks..." @bind="searchTerm"
+                           @oninput="FilterTasks"/>
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                </div>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            @if (filteredTasks.Any())
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Description</th>
+                            <th>Registration</th>
+                            <th>Status</th>
+                            <th>Due</th>
+                            <th>Assigned To</th>
+                            <th>Actions</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var task in filteredTasks)
+                        {
+                            <tr @onclick="() => SelectTask(task)" style="cursor: pointer;">
+                                <td>@task.Id</td>
+                                <td>@(task.Description?.Length > 50 ? task.Description.Substring(0, 50) + "..." : task.Description)</td>
+                                <td><span class="badge bg-secondary">@task.Registration</span></td>
+                                <td>
+                                    <span class="badge @GetStatusBadgeClass(task.QckTaskStatus)">@task.QckTaskStatus</span>
+                                </td>
+                                <td>@(task.Due?.ToString("yyyy-MM-dd") ?? "N/A")</td>
+                                <td>@(task.AssignedTo?.FullName ?? task.AssignedTo?.UserName ?? "Unassigned")</td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick:stopPropagation="true"
+                                            @onclick="() => EditTask(task)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick:stopPropagation="true"
+                                            @onclick="() => DeleteTask(task)"><i class="bi bi-trash"></i></button>
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <div class="text-center py-5">
+                    <i class="bi bi-clipboard-data display-4 text-muted"></i>
+                    <h5 class="mt-3">No tasks found</h5>
+                    <p class="text-muted">Create your first task to get started.</p>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Task Detail / Work Items Section -->
+    @if (selectedTask != null)
+    {
+        <div class="card shadow-sm border-0 mt-4">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Task #@selectedTask.Id - Work Items</h5>
+                <button class="btn btn-success" @onclick="ShowAddWorkModal">
+                    <i class="bi bi-plus-lg me-1"></i> Add Work Item
+                </button>
+            </div>
+            <div class="card-body">
+                @if (selectedTask.QckWorks?.Any() == true)
+                {
+                    <div class="row">
+                        @foreach (var work in selectedTask.QckWorks)
+                        {
+                            <div class="col-md-6 col-lg-4 mb-3">
+                                <div class="card h-100 border">
+                                    <div class="card-body">
+                                        <div class="d-flex justify-content-between">
+                                            <h6 class="card-title">@(work.Defect?.Length > 40 ? work.Defect.Substring(0, 40) + "..." : work.Defect)</h6>
+                                            <span class="badge @GetStatusBadgeClass(work.QckTaskStatus)">@work.QckTaskStatus</span>
+                                        </div>
+                                        <p class="card-text small text-muted">Qty: @work.Quantity | Rate: @work.Rate</p>
+                                        <div class="d-flex gap-2 mt-2">
+                                            <button class="btn btn-sm btn-outline-primary"
+                                                    @onclick="() => EditWork(work)">Edit
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="text-muted">No work items yet. Add one above.</p>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<!-- Add/Edit Task Modal -->
+@if (showTaskModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(isEditingTask ? "Edit Task" : "Create New Task")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseTaskModal"></button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="currentTask" OnValidSubmit="SaveTask">
+                        <DataAnnotationsValidator/>
+                        <div class="row g-3">
+                            <div class="col-md-12">
+                                <label class="form-label">Description</label>
+                                <InputTextArea @bind-Value="currentTask.Description" class="form-control" rows="3"/>
+                                <ValidationMessage For="@(() => currentTask.Description)"/>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Registration</label>
+                                <InputText @bind-Value="currentTask.Registration" class="form-control"/>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Fleet</label>
+                                <InputText @bind-Value="currentTask.Fleet" class="form-control"/>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Chassis Number</label>
+                                <InputText @bind-Value="currentTask.ChassisNumber" class="form-control"/>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Location</label>
+                                <InputText @bind-Value="currentTask.Location" class="form-control"/>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Status</label>
+                                <InputSelect @bind-Value="currentTask.QckTaskStatus" class="form-select">
+                                    @foreach (var status in Enum.GetValues<QckTaskStatus>())
+                                    {
+                                        <option value="@status">@status</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Due Date</label>
+                                <InputDate @bind-Value="currentTask.Due" class="form-control"/>
+                            </div>
+                        </div>
+                        <div class="modal-footer mt-4">
+                            <button type="button" class="btn btn-secondary" @onclick="CloseTaskModal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">@(isEditingTask ? "Update" : "Create") Task
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Add/Edit Work Modal -->
+@if (showWorkModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(isEditingWork ? "Edit Work Item" : "Add Work Item")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseWorkModal"></button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="currentWork" OnValidSubmit="SaveWork">
+                        <div class="mb-3">
+                            <label class="form-label">Defect Description</label>
+                            <InputTextArea @bind-Value="currentWork.Defect" class="form-control" rows="2"/>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label>Status</label>
+                                <InputSelect @bind-Value="currentWork.QckTaskStatus" class="form-select">
+                                    @foreach (var s in Enum.GetValues<QckTaskStatus>())
+                                    {
+                                        <option value="@s">@s</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                            <div class="col-6">
+                                <label>Quantity</label>
+                                <InputNumber @bind-Value="currentWork.Quantity" class="form-control"/>
+                            </div>
+                            <div class="col-6">
+                                <label>Rate</label>
+                                <InputNumber @bind-Value="currentWork.Rate" class="form-control"/>
+                            </div>
+                        </div>
+                        <div class="modal-footer mt-3">
+                            <button type="button" class="btn btn-secondary" @onclick="CloseWorkModal">Cancel</button>
+                            <button type="submit" class="btn btn-success">@(isEditingWork ? "Update" : "Add") Work
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<QckTask> tasks = new();
+    private List<QckTask> filteredTasks = new();
+    private string searchTerm = "";
+    private QckTask? selectedTask;
+    private QckTask currentTask = new();
+    private QckWork currentWork = new();
+    private bool showTaskModal = false;
+    private bool showWorkModal = false;
+    private bool isEditingTask = false;
+    private bool isEditingWork = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTasks();
+    }
+
+    private async Task LoadTasks()
+    {
+        tasks = await DbContext.QckTasks
+                .Include(t => t.AssignedTo)
+                .Include(t => t.QckWorks)
+                .ThenInclude(w => w.AssignedTo)
+                .ToListAsync();
+        filteredTasks = tasks;
+    }
+
+    private void FilterTasks()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+            filteredTasks = tasks;
+        else
+            filteredTasks = tasks.Where(t =>
+                    (t.Description?.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (t.Registration?.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ?? false)).ToList();
+    }
+
+    private void SelectTask(QckTask task)
+    {
+        selectedTask = task;
+    }
+
+    private void ShowAddTaskModal()
+    {
+        currentTask = new QckTask { Created = DateTime.UtcNow, LastUpdated = DateTime.UtcNow };
+        isEditingTask = false;
+        showTaskModal = true;
+    }
+
+    private void EditTask(QckTask task)
+    {
+        currentTask = task;
+        isEditingTask = true;
+        showTaskModal = true;
+    }
+
+    private async Task SaveTask()
+    {
+        currentTask.LastUpdated = DateTime.UtcNow;
+        if (!isEditingTask)
+        {
+            DbContext.QckTasks.Add(currentTask);
+        }
+
+        await DbContext.SaveChangesAsync();
+        await LoadTasks();
+        CloseTaskModal();
+    }
+
+    private void CloseTaskModal()
+    {
+        showTaskModal = false;
+        currentTask = new();
+    }
+
+    private async Task DeleteTask(QckTask task)
+    {
+        if (await JsConfirm($"Delete task #{task.Id}?"))
+        {
+            DbContext.QckTasks.Remove(task);
+            await DbContext.SaveChangesAsync();
+            await LoadTasks();
+            if (selectedTask?.Id == task.Id) selectedTask = null;
+        }
+    }
+
+    private void ShowAddWorkModal()
+    {
+        if (selectedTask == null) return;
+        currentWork = new QckWork { Task = selectedTask, Created = DateTime.UtcNow, LastUpdated = DateTime.UtcNow };
+        isEditingWork = false;
+        showWorkModal = true;
+    }
+
+    private void EditWork(QckWork work)
+    {
+        currentWork = work;
+        isEditingWork = true;
+        showWorkModal = true;
+    }
+
+    private async Task SaveWork()
+    {
+        currentWork.LastUpdated = DateTime.UtcNow;
+        if (!isEditingWork && selectedTask != null)
+        {
+            if (selectedTask.QckWorks == null) selectedTask.QckWorks = new();
+            selectedTask.QckWorks.Add(currentWork);
+            DbContext.QckWorks.Add(currentWork);
+        }
+
+        await DbContext.SaveChangesAsync();
+        await LoadTasks();
+        CloseWorkModal();
+    }
+
+    private void CloseWorkModal()
+    {
+        showWorkModal = false;
+        currentWork = new();
+    }
+
+    private string GetStatusBadgeClass(QckTaskStatus status) => status switch
+    {
+            QckTaskStatus.Completed => "bg-success",
+            QckTaskStatus.InProgress => "bg-primary",
+            QckTaskStatus.Cancelled or QckTaskStatus.Failed => "bg-danger",
+            _ => "bg-warning text-dark"
+    };
+
+    // Simple JS confirm simulation (in real would use IJSRuntime)
+    private async Task<bool> JsConfirm(string message)
+    {
+        // For simplicity, always confirm in this demo
+        return true;
+    }
+
+}
